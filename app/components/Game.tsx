@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import { gameReducer, initialState } from "@/lib/gameReducer";
+import { GameState } from "@/lib/types";
 import { shownStyle } from "@/lib/attackEngine";
 import { GearSet } from "@/lib/types";
 import HUD from "./HUD";
 import ReactionBar from "./ReactionBar";
-import Instructions from "./Instructions";
+import Menu from "./Menu";
 import ChoiceButtons from "./GearButtons";
 import Particles from "./Particles";
 import RunEnd from "./RunEnd";
@@ -18,12 +19,76 @@ import TargetArena, {
 import { play } from "@/lib/sound";
 import { music } from "@/lib/music";
 import { difficultyProgress } from "@/lib/difficulty";
+import {
+  commitRun,
+  getProfile,
+  levelInfo,
+  unlockAchievements,
+  useProfile,
+} from "@/lib/profile";
+import { ACHIEVEMENT_BY_ID, newlyEarned, snapshot } from "@/lib/achievements";
+import { pushToast } from "@/lib/toasts";
+import { THEMES, THEME_BY_ID, DIFFICULTY_UNLOCK } from "@/lib/themes";
 
 const GEAR_KEYS: Record<string, GearSet> = { a: "staff", s: "sword", d: "bow" };
 
+/**
+ * Saves run XP to the profile (when the run is over) and unlocks any
+ * achievements the run has earned so far, with a toast for each.
+ */
+function saveProgress(state: GameState, runOver: boolean) {
+  if (!state.startTime) return;
+  const now = Date.now();
+  if (runOver) commitRun(state.startTime, state.runXp);
+
+  const fresh = unlockAchievements(
+    newlyEarned(snapshot(state, getProfile(), now)),
+    now,
+  );
+  fresh.forEach((id, i) => {
+    const a = ACHIEVEMENT_BY_ID[id];
+    pushToast(a.icon, "Achievement unlocked", a.name);
+    if (i === 0) play("perfect", 0.5, 1.4);
+  });
+}
 
 export default function Game() {
   const [state, dispatch] = useReducer(gameReducer, initialState);
+  const profile = useProfile();
+
+  const startRun = useCallback(() => {
+    const { level, xp } = levelInfo(getProfile().totalXp);
+    dispatch({ type: "START", now: Date.now(), level, xp });
+  }, []);
+
+  // ---------------- PROGRESS & ACHIEVEMENTS ----------------
+
+  useEffect(() => {
+    if (state.phase === "menu") return;
+    saveProgress(state, state.phase === "run_end");
+  }, [state]);
+
+  // level up -toast, ja kerrotaan mitä aukesi
+  const prevLevel = useRef(0);
+  useEffect(() => {
+    const prev = prevLevel.current;
+    prevLevel.current = state.level;
+    if (state.phase === "menu" || prev === 0 || state.level <= prev) return;
+
+    const unlocked = [
+      ...THEMES.filter((t) => t.unlockLevel === state.level).map(
+        (t) => `${t.name} theme`,
+      ),
+      ...Object.entries(DIFFICULTY_UNLOCK)
+        .filter(([, lvl]) => lvl === state.level)
+        .map(([d]) => `${d.toUpperCase()} difficulty`),
+    ];
+    pushToast(
+      "⬆️",
+      `Combat Reflex ${state.level}!`,
+      unlocked.length ? `Unlocked: ${unlocked.join(", ")}` : "Level up",
+    );
+  }, [state.level, state.phase]);
 
   // ---------------- SPAWN ----------------
 
@@ -103,49 +168,24 @@ export default function Game() {
       } else if (k === " " || k === "enter") {
         if (state.phase === "menu" || state.phase === "run_end") {
           e.preventDefault();
-          dispatch({ type: "START", now: Date.now() });
+          startRun();
         }
       }
     };
 
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [state.phase]);
+  }, [state.phase, startRun]);
 
   // ---------------- MENU ----------------
 
   if (state.phase === "menu") {
     return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center gap-8 bg-gradient-to-br from-indigo-950 via-black to-purple-950 text-white p-6">
-        <h1 className="text-5xl font-bold tracking-wide drop-shadow-[0_0_15px_rgba(168,85,247,0.8)]">
-          Reflex Arena
-        </h1>
-
-        <div className="flex gap-3">
-          {(["chill", "normal", "insane"] as const).map((d) => (
-            <button
-              key={d}
-              onClick={() => dispatch({ type: "SET_DIFFICULTY", difficulty: d })}
-              className={`px-5 py-2 rounded-xl border font-semibold transition ${
-                state.difficulty === d
-                  ? "bg-purple-500 text-white border-purple-400 shadow-[0_0_15px_rgba(168,85,247,0.8)]"
-                  : "bg-white/5 border-white/20 hover:bg-white/10"
-              }`}
-            >
-              {d.toUpperCase()}
-            </button>
-          ))}
-        </div>
-
-        <Instructions />
-
-        <button
-          onClick={() => dispatch({ type: "START", now: Date.now() })}
-          className="px-10 py-4 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-lg font-semibold shadow-lg"
-        >
-          Start Run <span className="text-sm opacity-70">(Space)</span>
-        </button>
-      </div>
+      <Menu
+        difficulty={state.difficulty}
+        onDifficulty={(d) => dispatch({ type: "SET_DIFFICULTY", difficulty: d })}
+        onStart={startRun}
+      />
     );
   }
 
@@ -155,7 +195,7 @@ export default function Game() {
     return (
       <RunEnd
         state={state}
-        onRetry={() => dispatch({ type: "START", now: Date.now() })}
+        onRetry={startRun}
         onMenu={() => dispatch({ type: "BACK_TO_MENU" })}
       />
     );
@@ -163,11 +203,11 @@ export default function Game() {
 
   // ---------------- RUNNING ----------------
 
-  const hue = (state.totalAttacks * 23) % 360;
+  const theme = THEME_BY_ID[profile.theme] ?? THEMES[0];
 
   const background = state.bossActive
     ? "linear-gradient(135deg, #7f1d1d, #000 50%, #581c87)"
-    : `linear-gradient(135deg, hsl(${hue},60%,25%), hsl(${hue + 60},60%,12%))`;
+    : theme.background(state.totalAttacks);
 
   const shown = atk ? shownStyle(atk, state.revealed) : null;
 
@@ -256,7 +296,11 @@ export default function Game() {
       />
 
       <button
-        onClick={() => dispatch({ type: "BACK_TO_MENU" })}
+        onClick={() => {
+          // keskeytetynkin runin XP tallentuu
+          saveProgress(state, true);
+          dispatch({ type: "BACK_TO_MENU" });
+        }}
         className="text-xs underline text-gray-300 hover:text-white mt-4"
       >
         Leave Run

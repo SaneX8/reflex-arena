@@ -26,18 +26,28 @@ function pick<T>(arr: T[]): T {
  * Early on they stay near the middle; later they spread out to the edges.
  */
 function placeTargets(progress: number, boss: boolean): Target[] {
-  const spread = Math.min(1, 0.45 + progress * 0.55 + (boss ? 0.2 : 0));
-  const minDist = 26;
-  const placed: { x: number; y: number }[] = [];
+  const spread = Math.min(1, 0.6 + progress * 0.4 + (boss ? 0.2 : 0));
+  // areena on ~672×340 px: etäisyys lasketaan pikseleinä, ettei kuvakkeet mene päällekkäin
+  const ARENA_W = 672;
+  const ARENA_H = 340;
+  const minDistPx = 125;
+  let placed: { x: number; y: number }[] = [];
 
   for (let tries = 0; placed.length < 3 && tries < 500; tries++) {
+    // jumissa (huono alku) → aloitetaan alusta
+    if (tries % 40 === 39) placed = [];
     const p = {
       x: 50 + (Math.random() * 2 - 1) * 40 * spread,
-      y: 50 + (Math.random() * 2 - 1) * 38 * spread,
+      y: 50 + (Math.random() * 2 - 1) * 30 * spread,
     };
-    if (placed.every((q) => Math.hypot(q.x - p.x, q.y - p.y) >= minDist)) {
-      placed.push(p);
-    }
+    const farEnough = placed.every(
+      (q) =>
+        Math.hypot(
+          ((q.x - p.x) / 100) * ARENA_W,
+          ((q.y - p.y) / 100) * ARENA_H,
+        ) >= minDistPx,
+    );
+    if (farEnough) placed.push(p);
   }
 
   // fallback if random placement failed: fixed row

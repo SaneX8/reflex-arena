@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { GameState } from "@/lib/types";
+import { useProfile } from "@/lib/profile";
+import { ACHIEVEMENTS } from "@/lib/achievements";
 
 /** reaction = best single reaction in ms (0 = none yet, lower is better). */
 type Best = { combo: number; survival: number; xp: number; reaction: number };
@@ -42,6 +44,13 @@ export default function RunEnd({
       : 0;
   const bestMs = state.bestReactionMs;
 
+  const profile = useProfile();
+  // tällä runilla avatut saavutukset
+  const earned = ACHIEVEMENTS.filter(
+    (a) => (profile.achievements[a.id] ?? 0) >= state.startTime,
+  );
+  const levelsGained = state.level - state.startLevel;
+
   // Previous bests, read once when the screen opens.
   const [prev] = useState(() => loadBest(state.difficulty));
 
@@ -80,7 +89,14 @@ export default function RunEnd({
         <div className="text-sm uppercase tracking-widest text-purple-300">
           {state.difficulty}
         </div>
-        <div className="text-xl font-semibold">Combat Reflex {state.level}</div>
+        <div className="text-xl font-semibold">
+          Combat Reflex {state.level}
+          {levelsGained > 0 && (
+            <span className="ml-2 text-sm text-lime-300 font-bold">
+              ⬆ +{levelsGained} level{levelsGained > 1 ? "s" : ""}!
+            </span>
+          )}
+        </div>
         <div className="text-purple-300">
           XP Gained: +{state.runXp}
           {tag(isNew.xp)}
@@ -100,6 +116,19 @@ export default function RunEnd({
         <div>
           Survival: {survival}s{tag(isNew.survival)}
         </div>
+
+        {earned.length > 0 && (
+          <div className="pt-2 space-y-1">
+            {earned.map((a) => (
+              <div
+                key={a.id}
+                className="rounded-lg bg-yellow-400/15 px-3 py-1 text-sm text-yellow-200"
+              >
+                {a.icon} {a.name}
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="pt-3 text-xs text-white/50">
           Best: {Math.max(prev.xp, state.runXp)} XP · combo{" "}

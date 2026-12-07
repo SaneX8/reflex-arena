@@ -69,6 +69,19 @@ export type GameState = {
   perfectStreak: number;
   onFire: boolean;
 
+  /** Lifetime level when this run started (for the "level up" banner). */
+  startLevel: number;
+
+  // achievement counters for this run
+  godModeCount: number;
+  feintsBeaten: number;
+  bossHits: number;
+  /** When ON FIRE was lit (0 = not burning). */
+  fireStart: number;
+  bestFireMs: number;
+  /** When the first heart was lost (0 = untouched so far). */
+  firstDamageAt: number;
+
   lastResult: ResultKind | null;
   resultId: number;
 

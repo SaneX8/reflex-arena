@@ -8,9 +8,12 @@ export type HypeTier = {
   lines: string[];
 };
 
+/** Reactions under this count as GOD MODE (also used by achievements). */
+export const GOD_MODE_MS = 220;
+
 export const HYPE_TIERS: HypeTier[] = [
   {
-    max: 220,
+    max: GOD_MODE_MS,
     className:
       "text-fuchsia-300 text-4xl drop-shadow-[0_0_14px_rgba(232,121,249,1)]",
     lines: [

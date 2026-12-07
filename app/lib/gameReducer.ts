@@ -1,9 +1,10 @@
 import { GameState, Stance, GearSet, Difficulty, ResultKind } from "./types";
 import { spawnAttack, GEAR_FOR } from "./attackEngine";
-import { pickHype } from "./hype";
+import { pickHype, GOD_MODE_MS } from "./hype";
+import { xpNeededFor } from "./profile";
 
 export type Action =
-  | { type: "START"; now: number }
+  | { type: "START"; now: number; level: number; xp: number }
   | { type: "SPAWN_ATTACK"; now: number }
   | { type: "REVEAL" }
   | { type: "CLICK_TARGET"; stance: Stance; now: number }
@@ -58,6 +59,15 @@ export const initialState: GameState = {
   perfectStreak: 0,
   onFire: false,
 
+  startLevel: 1,
+
+  godModeCount: 0,
+  feintsBeaten: 0,
+  bossHits: 0,
+  fireStart: 0,
+  bestFireMs: 0,
+  firstDamageAt: 0,
+
   lastResult: null,
   resultId: 0,
 
@@ -73,9 +83,7 @@ export function comboMultiplier(combo: number) {
 export const FIRE_STREAK = 5;
 const FIRE_XP_BONUS = 1.5;
 
-export function xpNeededFor(level: number) {
-  return level * level * 100;
-}
+export { xpNeededFor };
 
 const MESSAGES: Record<ResultKind, string> = {
   perfect: "Perfect!",
@@ -90,7 +98,9 @@ function succeed(
   state: GameState,
   kind: "perfect" | "good",
   reactionMs: number,
+  now: number,
 ): GameState {
+  const atk = state.currentAttack;
   const combo = state.combo + 1;
 
   const perfectStreak = kind === "perfect" ? state.perfectStreak + 1 : 0;
@@ -134,6 +144,10 @@ function succeed(
         : Math.min(state.bestReactionMs, reactionMs),
     perfectStreak,
     onFire,
+    fireStart: ignited ? now : state.fireStart,
+    godModeCount: state.godModeCount + (reactionMs < GOD_MODE_MS ? 1 : 0),
+    feintsBeaten: state.feintsBeaten + (atk?.feintStyle ? 1 : 0),
+    bossHits: state.bossHits + (atk?.boss ? 1 : 0),
     lastResult: kind,
     resultId: state.resultId + 1,
     message: ignited
@@ -154,6 +168,11 @@ function fail(state: GameState, kind: "slow" | "fooled" | "wrong", now: number):
     combo: 0,
     perfectStreak: 0,
     onFire: false,
+    fireStart: 0,
+    bestFireMs: state.onFire
+      ? Math.max(state.bestFireMs, now - state.fireStart)
+      : state.bestFireMs,
+    firstDamageAt: state.firstDamageAt || now,
     totalAttacks: state.totalAttacks + 1,
     phase: dead ? "run_end" : "telegraph",
     endTime: dead ? now : 0,
@@ -182,6 +201,7 @@ function checkInput(state: GameState, now: number): GameState {
       state,
       fraction < 0.5 ? "perfect" : "good",
       Math.max(0, Math.round(now - from)),
+      now,
     );
   }
 
@@ -198,6 +218,9 @@ export function gameReducer(state: GameState, action: Action): GameState {
         ...initialState,
         difficulty: state.difficulty,
         phase: "telegraph",
+        level: action.level,
+        xp: action.xp,
+        startLevel: action.level,
         startTime: action.now,
         nextBossAt: action.now + 8000 + Math.random() * 12000,
         message: "Get ready...",
