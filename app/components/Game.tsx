@@ -2,15 +2,15 @@
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { gameReducer, initialState } from "@/lib/gameReducer";
-import { GameState } from "@/lib/types";
+import { GameState, GearSet, Mode } from "@/lib/types";
 import { shownStyle } from "@/lib/attackEngine";
-import { GearSet } from "@/lib/types";
 import HUD from "./HUD";
 import ReactionBar from "./ReactionBar";
 import Menu from "./Menu";
 import ChoiceButtons from "./GearButtons";
 import Particles from "./Particles";
 import RunEnd from "./RunEnd";
+import PerkPick from "./PerkPick";
 import TargetArena, {
   STYLE_COLORS,
   STYLE_ICONS,
@@ -18,7 +18,6 @@ import TargetArena, {
 } from "./TargetArena";
 import { play } from "@/lib/sound";
 import { music } from "@/lib/music";
-import { difficultyProgress } from "@/lib/difficulty";
 import {
   commitRun,
   getProfile,
@@ -29,6 +28,7 @@ import {
 import { ACHIEVEMENT_BY_ID, newlyEarned, snapshot } from "@/lib/achievements";
 import { pushToast } from "@/lib/toasts";
 import { THEMES, THEME_BY_ID, DIFFICULTY_UNLOCK } from "@/lib/themes";
+import { ACTS, stageIndex } from "@/lib/campaign";
 
 const GEAR_KEYS: Record<string, GearSet> = { a: "staff", s: "sword", d: "bow" };
 
@@ -39,7 +39,19 @@ const GEAR_KEYS: Record<string, GearSet> = { a: "staff", s: "sword", d: "bow" };
 function saveProgress(state: GameState, runOver: boolean) {
   if (!state.startTime) return;
   const now = Date.now();
-  if (runOver) commitRun(state.startTime, state.runXp);
+  if (runOver) {
+    commitRun(
+      state.startTime,
+      state.runXp,
+      state.mode === "campaign"
+        ? {
+            difficulty: state.difficulty,
+            stage: stageIndex(state.act, state.wave),
+            won: state.phase === "victory",
+          }
+        : undefined,
+    );
+  }
 
   const fresh = unlockAchievements(
     newlyEarned(snapshot(state, getProfile(), now)),
@@ -56,17 +68,22 @@ export default function Game() {
   const [state, dispatch] = useReducer(gameReducer, initialState);
   const profile = useProfile();
 
-  const startRun = useCallback(() => {
-    const { level, xp } = levelInfo(getProfile().totalXp);
-    dispatch({ type: "START", now: Date.now(), level, xp });
+  const startRun = useCallback((mode: Mode) => {
+    const p = getProfile();
+    const { level, xp } = levelInfo(p.totalXp);
+    // Endless aukeaa vasta kun kampanja on läpäisty
+    const allowed: Mode = mode === "endless" && p.campaignWins === 0 ? "campaign" : mode;
+    dispatch({ type: "START", now: Date.now(), level, xp, mode: allowed });
   }, []);
+
+  const runOver = state.phase === "run_end" || state.phase === "victory";
 
   // ---------------- PROGRESS & ACHIEVEMENTS ----------------
 
   useEffect(() => {
     if (state.phase === "menu") return;
-    saveProgress(state, state.phase === "run_end");
-  }, [state]);
+    saveProgress(state, runOver);
+  }, [state, runOver]);
 
   // level up -toast, ja kerrotaan mitä aukesi
   const prevLevel = useRef(0);
@@ -96,10 +113,11 @@ export default function Game() {
     if (state.phase !== "telegraph") return;
     const t = setTimeout(
       () => dispatch({ type: "SPAWN_ATTACK", now: Date.now() }),
-      state.bossActive ? 200 : 600,
+      // banneri (uusi aalto / boss) saa hetken näkyä
+      state.banner ? 1700 : state.bossActive ? 300 : 600,
     );
     return () => clearTimeout(t);
-  }, [state.phase, state.bossActive]);
+  }, [state.phase, state.bossActive, state.banner]);
 
   // ---------------- RESOLVE TIMER ----------------
 
@@ -124,7 +142,10 @@ export default function Game() {
 
   // ---------------- MUSIC ----------------
 
-  const running = state.phase === "telegraph" || state.phase === "input";
+  const running =
+    state.phase === "telegraph" ||
+    state.phase === "input" ||
+    state.phase === "perk";
 
   useEffect(() => {
     if (!running) return;
@@ -134,11 +155,8 @@ export default function Game() {
 
   useEffect(() => {
     if (!state.attackStart) return;
-    music().setIntensity(
-      difficultyProgress(state.attackStart - state.startTime),
-      state.bossActive,
-    );
-  }, [state.attackStart, state.startTime, state.bossActive]);
+    music().setIntensity(state.progress, state.bossActive);
+  }, [state.attackStart, state.progress, state.bossActive]);
 
   // ---------------- SOUND ----------------
 
@@ -147,7 +165,8 @@ export default function Game() {
     // sävel nousee comboa kohti
     const rate = 1 + Math.min(state.combo, 20) * 0.025;
     if (state.lastResult === "perfect") play("perfect", 0.7, rate);
-    else if (state.lastResult === "good") play("block", 0.6, rate);
+    else if (state.lastResult === "good" || state.lastResult === "blocked")
+      play("block", 0.6, rate);
     else play("hit", 0.7);
   }, [state.resultId, state.lastResult, state.combo]);
 
@@ -165,17 +184,20 @@ export default function Game() {
       if (GEAR_KEYS[k]) {
         play("equip", 0.4);
         dispatch({ type: "SET_GEAR", gear: GEAR_KEYS[k], now: Date.now() });
+      } else if (state.phase === "perk" && ["1", "2", "3"].includes(k)) {
+        const perk = state.perkChoices[Number(k) - 1];
+        if (perk) dispatch({ type: "PICK_PERK", perk });
       } else if (k === " " || k === "enter") {
-        if (state.phase === "menu" || state.phase === "run_end") {
+        if (state.phase === "menu" || runOver) {
           e.preventDefault();
-          startRun();
+          startRun(state.mode);
         }
       }
     };
 
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [state.phase, startRun]);
+  }, [state.phase, state.mode, state.perkChoices, runOver, startRun]);
 
   // ---------------- MENU ----------------
 
@@ -183,19 +205,21 @@ export default function Game() {
     return (
       <Menu
         difficulty={state.difficulty}
+        mode={state.mode}
         onDifficulty={(d) => dispatch({ type: "SET_DIFFICULTY", difficulty: d })}
-        onStart={startRun}
+        onMode={(m) => dispatch({ type: "SET_MODE", mode: m })}
+        onStart={() => startRun(state.mode)}
       />
     );
   }
 
   // ---------------- RUN COMPLETE ----------------
 
-  if (state.phase === "run_end") {
+  if (runOver) {
     return (
       <RunEnd
         state={state}
-        onRetry={startRun}
+        onRetry={() => startRun(state.mode)}
         onMenu={() => dispatch({ type: "BACK_TO_MENU" })}
       />
     );
@@ -205,9 +229,12 @@ export default function Game() {
 
   const theme = THEME_BY_ID[profile.theme] ?? THEMES[0];
 
-  const background = state.bossActive
-    ? "linear-gradient(135deg, #7f1d1d, #000 50%, #581c87)"
-    : theme.background(state.totalAttacks);
+  const background =
+    state.mode === "campaign"
+      ? ACTS[state.act].background(state.totalAttacks)
+      : state.bossActive
+        ? "linear-gradient(135deg, #7f1d1d, #000 50%, #581c87)"
+        : theme.background(state.totalAttacks);
 
   const shown = atk ? shownStyle(atk, state.revealed) : null;
 
@@ -249,51 +276,74 @@ export default function Game() {
 
       <HUD state={state} />
 
-      <div
-        key={`${state.resultId}-${atk?.uid ?? "idle"}`}
-        className={`w-64 h-24 flex items-center justify-center gap-3 text-3xl font-bold rounded-2xl bg-gradient-to-br animate-fadeIn ${
-          shown
-            ? STYLE_COLORS[shown]
-            : "from-neutral-700 to-neutral-900 text-white/40"
-        } ${wasHit && !shown ? "animate-shake" : ""}`}
-      >
-        {shown ? `${STYLE_ICONS[shown]} ${shown.toUpperCase()}` : "• • •"}
-      </div>
+      {/* aallon / bossin aloitusbanneri */}
+      {state.banner && state.phase === "telegraph" && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
+          <div
+            key={state.banner}
+            className="animate-fadeIn rounded-3xl bg-black/70 px-10 py-6 text-center text-4xl font-black tracking-wider text-white shadow-[0_0_40px_rgba(0,0,0,0.8)]"
+          >
+            {state.banner}
+          </div>
+        </div>
+      )}
 
-      <div className="w-full max-w-md h-4">
-        {atk && (
-          <ReactionBar
-            key={atk.uid}
-            durationMs={atk.reactionMs}
-            bossActive={state.bossActive}
-          />
-        )}
-      </div>
+      {state.phase === "perk" ? (
+        <PerkPick
+          state={state}
+          onPick={(perk) => dispatch({ type: "PICK_PERK", perk })}
+        />
+      ) : (
+        <>
+        <div
+          key={`${state.resultId}-${atk?.uid ?? "idle"}`}
+          className={`w-64 h-24 flex items-center justify-center gap-3 text-3xl font-bold rounded-2xl bg-gradient-to-br animate-fadeIn ${
+            shown
+              ? STYLE_COLORS[shown]
+              : "from-neutral-700 to-neutral-900 text-white/40"
+          } ${wasHit && !shown ? "animate-shake" : ""} ${
+            atk?.feintStyle && !state.revealed ? "feint-tell" : ""
+          }`}
+        >
+          {shown ? `${STYLE_ICONS[shown]} ${shown.toUpperCase()}` : "• • •"}
+        </div>
 
-      <div className="h-7 text-xl font-semibold">{state.message}</div>
+        <div className="w-full max-w-md h-4">
+          {atk && (
+            <ReactionBar
+              key={atk.uid}
+              durationMs={atk.reactionMs}
+              bossActive={state.bossActive}
+            />
+          )}
+        </div>
 
-      <TargetArena
-        attack={atk}
-        clicked={state.clickedStance}
-        popup={popup}
-        onClick={(stance) =>
-          dispatch({ type: "CLICK_TARGET", stance, now: Date.now() })
-        }
-      />
+        <div className="h-7 text-xl font-semibold">{state.message}</div>
 
-      <ChoiceButtons<GearSet>
-        label="Gear"
-        options={[
-          { value: "staff", key: "A" },
-          { value: "sword", key: "S" },
-          { value: "bow", key: "D" },
-        ]}
-        active={state.activeGear}
-        onSelect={(g) => {
-          play("equip", 0.4);
-          dispatch({ type: "SET_GEAR", gear: g, now: Date.now() });
-        }}
-      />
+        <TargetArena
+          attack={atk}
+          clicked={state.clickedStance}
+          popup={popup}
+          onClick={(stance) =>
+            dispatch({ type: "CLICK_TARGET", stance, now: Date.now() })
+          }
+        />
+
+        <ChoiceButtons<GearSet>
+          label="Gear"
+          options={[
+            { value: "staff", key: "A" },
+            { value: "sword", key: "S" },
+            { value: "bow", key: "D" },
+          ]}
+          active={state.activeGear}
+          onSelect={(g) => {
+            play("equip", 0.4);
+            dispatch({ type: "SET_GEAR", gear: g, now: Date.now() });
+          }}
+        />
+        </>
+      )}
 
       <button
         onClick={() => {

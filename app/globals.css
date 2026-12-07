@@ -113,3 +113,29 @@ body {
 .fire-glow {
   animation: fireGlow 0.8s ease-in-out infinite;
 }
+
+/* feintin "tell": hyökkäyslaatikko värisee hermostuneesti ennen paljastusta */
+@keyframes feintJitter {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate(-2px, 1px) rotate(-1.5deg);
+  }
+  40% {
+    transform: translate(2px, -1px) rotate(1.5deg);
+  }
+  60% {
+    transform: translate(-1px, -1px) rotate(-1deg);
+  }
+  80% {
+    transform: translate(1px, 1px) rotate(1deg);
+  }
+}
+
+.feint-tell {
+  animation: feintJitter 0.18s linear infinite;
+  outline: 3px dashed rgba(255, 255, 255, 0.55);
+  outline-offset: 4px;
+}

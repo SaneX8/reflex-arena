@@ -17,11 +17,17 @@ export default function Instructions() {
         </li>
         <li>The faster you react, the more XP you get (Perfect &gt; Good).</li>
         <li>
-          Watch out for <b>feints</b>: the attack can change mid-swing. Click
-          the fake one and you get hit.
+          Watch out for <b>feints</b>: a <b>shaking, dashed</b> attack is a
+          fake that will change mid-swing. Wait for the real one – clicking the
+          fake costs a heart.
         </li>
         <li>Too slow = lose a heart. Game ends at zero hearts.</li>
-        <li>Boss rushes come at random and are much faster.</li>
+        <li>
+          <b>Campaign:</b> 3 acts, each with 4 waves and a boss. Pick a{" "}
+          <b>perk</b> after every wave (keys 1 / 2 / 3). Bosses have HP –
+          Perfect hits deal 2 damage, Good hits 1.
+        </li>
+        <li>Beat the campaign to unlock Endless mode.</li>
       </ul>
 
       <div className="pt-3 text-sm text-white/80">

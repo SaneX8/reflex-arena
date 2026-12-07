@@ -1,11 +1,59 @@
-export type Phase = "menu" | "telegraph" | "input" | "run_end";
+export type Phase =
+  | "menu"
+  | "telegraph"
+  | "input"
+  /** between waves: pick one of three perks */
+  | "perk"
+  | "run_end"
+  /** campaign beaten */
+  | "victory";
+
+export type Mode = "campaign" | "endless";
 
 export type Stance = "arc" | "blade" | "bolt";
 export type GearSet = "staff" | "sword" | "bow";
 
 export type Difficulty = "chill" | "normal" | "insane";
 
-export type ResultKind = "perfect" | "good" | "hit" | "slow" | "fooled" | "wrong";
+export type ResultKind =
+  | "perfect"
+  | "good"
+  | "hit"
+  | "slow"
+  | "fooled"
+  | "wrong"
+  | "blocked";
+
+export type PerkId =
+  | "iron_heart"
+  | "second_wind"
+  | "slow_time"
+  | "steady_hands"
+  | "bloodthirst"
+  | "sharp_eye"
+  | "heavy_hitter"
+  | "scholar"
+  | "kindling"
+  | "shield"
+  | "perfectionist";
+
+/** Run modifiers changed by perks. */
+export type Mods = {
+  /** extra ms added to every reaction window */
+  windowBonusMs: number;
+  /** extra px on stance icons */
+  sizeBonus: number;
+  /** heal one heart every N combo */
+  healEvery: number;
+  /** share of a feint's window shown before the reveal */
+  revealFrac: number;
+  bossDmgBonus: number;
+  xpMult: number;
+  /** perfects in a row needed for ON FIRE */
+  fireStreak: number;
+  /** share of the window that still counts as Perfect */
+  perfectFrac: number;
+};
 
 /** A clickable stance icon, positioned in % of the arena. */
 export type Target = { stance: Stance; x: number; y: number };
@@ -26,10 +74,31 @@ export type Attack = {
 
 export type GameState = {
   phase: Phase;
+  mode: Mode;
 
   difficulty: Difficulty;
 
   hp: number;
+  maxHp: number;
+  /** blocks the next mistake (Shield perk) */
+  shields: number;
+
+  // ---- campaign ----
+  /** 0-based act index */
+  act: number;
+  /** 0-based wave inside the act; WAVES_PER_ACT = boss wave */
+  wave: number;
+  /** attacks resolved in the current wave */
+  waveAttacks: number;
+  bossHp: number;
+  bossMaxHp: number;
+  /** big centered text shown while a wave starts ("ACT II", "BOSS") */
+  banner: string;
+  perkChoices: PerkId[];
+  perks: PerkId[];
+  mods: Mods;
+  /** 0..1 difficulty used for the latest attack (drives the music too) */
+  progress: number;
 
   combo: number;
   maxCombo: number;

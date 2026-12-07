@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { Difficulty } from "./types";
 
 /**
  * Persistent player profile (localStorage): lifetime XP, run count,
@@ -16,6 +17,12 @@ export type Profile = {
   /** achievement id → unlock timestamp */
   achievements: Record<string, number>;
   theme: ThemeId;
+  /** times the campaign has been beaten (Endless unlocks at 1) */
+  campaignWins: number;
+  /** difficulties the campaign has been beaten on */
+  wonOn: Partial<Record<Difficulty, boolean>>;
+  /** furthest campaign stage reached per difficulty (0-based stage index) */
+  bestStage: Partial<Record<Difficulty, number>>;
   /** startTime of the last run already added to totalXp (prevents double counting). */
   lastSavedRun: number;
 };
@@ -27,6 +34,9 @@ const DEFAULT: Profile = {
   runs: 0,
   achievements: {},
   theme: "classic",
+  campaignWins: 0,
+  wonOn: {},
+  bestStage: {},
   lastSavedRun: 0,
 };
 
@@ -84,16 +94,41 @@ export function levelInfo(totalXp: number) {
 
 // ---------------- MUTATIONS ----------------
 
+export type CampaignResult = {
+  difficulty: Difficulty;
+  stage: number;
+  won: boolean;
+};
+
 /** Adds a finished (or abandoned) run to the profile. Safe to call twice. */
-export function commitRun(runId: number, runXp: number) {
+export function commitRun(
+  runId: number,
+  runXp: number,
+  campaign?: CampaignResult,
+) {
   const p = getProfile();
   if (!runId || p.lastSavedRun === runId) return;
-  save({
+
+  const next: Profile = {
     ...p,
     totalXp: p.totalXp + runXp,
     runs: p.runs + 1,
     lastSavedRun: runId,
-  });
+  };
+
+  if (campaign) {
+    const d = campaign.difficulty;
+    next.bestStage = {
+      ...p.bestStage,
+      [d]: Math.max(p.bestStage[d] ?? 0, campaign.stage),
+    };
+    if (campaign.won) {
+      next.campaignWins = p.campaignWins + 1;
+      next.wonOn = { ...p.wonOn, [d]: true };
+    }
+  }
+
+  save(next);
 }
 
 /** Unlocks the given achievements; returns only the ones that were new. */

@@ -1,9 +1,5 @@
-import { Attack, Difficulty, GearSet, Stance, Target } from "./types";
-import {
-  getReactionWindow,
-  getFakeChance,
-  difficultyProgress,
-} from "./difficulty";
+import { Attack, Difficulty, GearSet, Mods, Stance, Target } from "./types";
+import { getReactionWindow, getFakeChance } from "./difficulty";
 
 export const GEAR_FOR: Record<Stance, GearSet> = {
   arc: "staff",
@@ -57,18 +53,26 @@ function placeTargets(progress: number, boss: boolean): Target[] {
   return order.map((stance, i) => ({ stance, ...placed[i] }));
 }
 
+/**
+ * @param progress 0..1 difficulty (time-based in Endless, stage-based in the campaign)
+ */
 export function spawnAttack(
-  elapsedMs: number,
+  progress: number,
   diff: Difficulty,
   lastStyle: Stance | undefined,
   boss: boolean,
+  mods: Mods,
 ): Attack {
   // estä sama hyökkäys putkeen
   const style = pick(STYLES.filter((s) => s !== lastStyle));
 
-  const fake = Math.random() < getFakeChance(elapsedMs, diff);
+  // bossit feinttaavat enemmän
+  const fakeChance = getFakeChance(progress, diff) + (boss ? 0.1 : 0);
+  const fake = Math.random() < fakeChance;
 
-  let reactionMs = getReactionWindow(elapsedMs, diff) * (boss ? BOSS_SPEED : 1);
+  let reactionMs =
+    getReactionWindow(progress, diff) * (boss ? BOSS_SPEED : 1) +
+    mods.windowBonusMs;
 
   let feintStyle: Stance | undefined;
   let revealMs = 0;
@@ -76,11 +80,9 @@ export function spawnAttack(
   if (fake) {
     feintStyle = pick(STYLES.filter((s) => s !== style));
     // feintti näkyy hetken, sitten oikea tyyli paljastuu – annetaan lisäaikaa
-    revealMs = Math.round(reactionMs * 0.4);
+    revealMs = Math.round(reactionMs * mods.revealFrac);
     reactionMs += revealMs;
   }
-
-  const progress = difficultyProgress(elapsedMs);
 
   return {
     uid: nextUid++,
@@ -91,7 +93,7 @@ export function spawnAttack(
     revealMs,
     boss,
     targets: placeTargets(progress, boss),
-    targetSize: Math.round(96 - progress * 36 - (boss ? 8 : 0)),
+    targetSize: Math.round(96 - progress * 36 - (boss ? 8 : 0) + mods.sizeBonus),
   };
 }
 

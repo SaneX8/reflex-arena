@@ -28,13 +28,14 @@ export function difficultyProgress(elapsedMs: number) {
   return 1 - (1 - t) * (1 - t);
 }
 
-export function getReactionWindow(elapsedMs: number, diff: Difficulty) {
+/** Reaction window for a 0..1 difficulty progress. */
+export function getReactionWindow(progress: number, diff: Difficulty) {
   const { start, min } = WINDOWS[diff];
-  return start - (start - min) * difficultyProgress(elapsedMs);
+  return start - (start - min) * progress;
 }
 
-export function getFakeChance(elapsedMs: number, diff: Difficulty) {
-  if (elapsedMs < 15000) return 0;
-  // ramps to max over the two minutes after feints unlock
-  return MAX_FAKE[diff] * Math.min(1, (elapsedMs - 15000) / 120000);
+/** Feints stay off at the very start, then ramp up to the difficulty's max. */
+export function getFakeChance(progress: number, diff: Difficulty) {
+  if (progress < 0.09) return 0;
+  return MAX_FAKE[diff] * Math.min(1, (progress - 0.09) / 0.85);
 }

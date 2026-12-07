@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { GameState } from "@/lib/types";
 import { useProfile } from "@/lib/profile";
 import { ACHIEVEMENTS } from "@/lib/achievements";
+import { ACTS, isBossWave } from "@/lib/campaign";
 
 /** reaction = best single reaction in ms (0 = none yet, lower is better). */
 type Best = { combo: number; survival: number; xp: number; reaction: number };
@@ -52,7 +53,19 @@ export default function RunEnd({
   const levelsGained = state.level - state.startLevel;
 
   // Previous bests, read once when the screen opens.
-  const [prev] = useState(() => loadBest(state.difficulty));
+  // ennätykset erikseen pelimuodoittain ja vaikeustasoittain
+  const bestKey = `${state.mode}:${state.difficulty}`;
+  const [prev] = useState(() => loadBest(bestKey));
+  const victory = state.phase === "victory";
+  const act = ACTS[state.act];
+  const reached =
+    state.mode !== "campaign"
+      ? null
+      : victory
+        ? "Campaign complete!"
+        : isBossWave(state.wave)
+          ? `Fell to ${act.bossIcon} ${act.boss} (Act ${act.numeral})`
+          : `Fell in Act ${act.numeral} · Wave ${state.wave + 1}`;
 
   const isNew = {
     combo: state.maxCombo > prev.combo,
@@ -64,7 +77,7 @@ export default function RunEnd({
   useEffect(() => {
     try {
       const all = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-      all[state.difficulty] = {
+      all[bestKey] = {
         combo: Math.max(prev.combo, state.maxCombo),
         survival: Math.max(prev.survival, survival),
         xp: Math.max(prev.xp, state.runXp),
@@ -74,20 +87,25 @@ export default function RunEnd({
     } catch {
       // storage unavailable – ignore
     }
-  }, [prev, state.difficulty, state.maxCombo, state.runXp, survival, bestMs]);
+  }, [prev, bestKey, state.maxCombo, state.runXp, survival, bestMs]);
 
   const tag = (n: boolean) =>
     n ? <span className="ml-2 text-yellow-400 text-xs font-bold">NEW BEST!</span> : null;
 
   return (
     <div className="min-h-screen w-full flex flex-col items-center justify-center bg-gradient-to-br from-purple-900 via-black to-indigo-900 text-white">
-      <h1 className="text-5xl font-bold mb-8 text-yellow-400 drop-shadow-[0_0_15px_rgba(255,215,0,0.9)]">
-        RUN COMPLETE
+      <h1
+        className={`font-black mb-2 drop-shadow-[0_0_15px_rgba(255,215,0,0.9)] ${
+          victory ? "text-6xl text-yellow-300 animate-pop" : "text-5xl text-yellow-400"
+        }`}
+      >
+        {victory ? "👑 VICTORY 👑" : "RUN COMPLETE"}
       </h1>
+      {reached && <div className="mb-6 text-lg text-white/80">{reached}</div>}
 
       <div className="bg-black/60 backdrop-blur-md p-10 rounded-3xl shadow-[0_0_30px_rgba(168,85,247,0.8)] w-96 text-center space-y-3 border border-purple-500">
         <div className="text-sm uppercase tracking-widest text-purple-300">
-          {state.difficulty}
+          {state.mode} · {state.difficulty}
         </div>
         <div className="text-xl font-semibold">
           Combat Reflex {state.level}

@@ -1,5 +1,6 @@
 import { GameState } from "./types";
 import { Profile } from "./profile";
+import { isBossWave } from "./campaign";
 
 /** Everything an achievement can look at, measured at a given moment. */
 export type RunSnapshot = {
@@ -20,7 +21,52 @@ export type Achievement = {
   check: (s: RunSnapshot) => boolean;
 };
 
+/** Has the boss of the given act (0-based) been beaten in this campaign run? */
+function bossDown(s: RunSnapshot, act: number) {
+  const st = s.state;
+  if (st.mode !== "campaign") return false;
+  if (st.phase === "victory" || st.act > act) return true;
+  return (
+    st.act === act && isBossWave(st.wave) && st.bossMaxHp > 0 && st.bossHp === 0
+  );
+}
+
 export const ACHIEVEMENTS: Achievement[] = [
+  {
+    id: "act_1",
+    icon: "🗡️",
+    name: "Cinder Fall",
+    desc: "Defeat the Cinder Brute (Act I)",
+    check: (s) => bossDown(s, 0),
+  },
+  {
+    id: "act_2",
+    icon: "❄️",
+    name: "Thaw",
+    desc: "Defeat the Frost Warden (Act II)",
+    check: (s) => bossDown(s, 1),
+  },
+  {
+    id: "campaign_win",
+    icon: "🏆",
+    name: "Kingslayer",
+    desc: "Beat the campaign",
+    check: (s) => s.state.phase === "victory",
+  },
+  {
+    id: "campaign_insane",
+    icon: "☠️",
+    name: "Absolute Madness",
+    desc: "Beat the campaign on Insane",
+    check: (s) => s.state.phase === "victory" && s.state.difficulty === "insane",
+  },
+  {
+    id: "flawless",
+    icon: "💠",
+    name: "Flawless",
+    desc: "Beat the campaign without losing a heart",
+    check: (s) => s.state.phase === "victory" && s.state.firstDamageAt === 0,
+  },
   {
     id: "first_run",
     icon: "🎮",
